@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, pointerWithin, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import AddOutlined from '@mui/icons-material/AddOutlined';
@@ -221,13 +221,16 @@ export function BacklogPage() {
   const [generateOpen, setGenerateOpen] = useState(false);
   const [quickTitle, setQuickTitle] = useState('');
   const [quickError, setQuickError] = useState<string | null>(null);
+  const [activeTodoId, setActiveTodoId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<TodoPriority | ''>('');
   const [typeFilter, setTypeFilter] = useState<TodoType | ''>('');
   const quickInput = useRef<HTMLInputElement>(null);
+  const dragStartSnapshot = useRef<{ todos: Todo[] } | null>(null);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
@@ -282,24 +285,17 @@ export function BacklogPage() {
   const reorderMutation = useMutation({
     mutationFn: ({ todoId, position }: { todoId: string; position: number }) =>
       moveTodo(todoId, { position }),
-    onMutate: async ({ todoId, position }) => {
+    onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: backlogQueryKey(projectId) });
       const previous = queryClient.getQueryData<{ todos: Todo[] }>(backlogQueryKey(projectId));
-      if (previous) {
-        const fromIndex = previous.todos.findIndex((todo) => todo.id === todoId);
-        if (fromIndex !== -1) {
-          const targetIndex = Math.min(position, previous.todos.length - 1);
-          const reordered = arrayMove(previous.todos, fromIndex, targetIndex).map((todo, index) => ({ ...todo, order: index }));
-          queryClient.setQueryData(backlogQueryKey(projectId), { ...previous, todos: reordered });
-        }
-      }
-      return { previous };
+      return { previous: dragStartSnapshot.current ?? previous };
     },
     onError: (failure: unknown, _variables, context) => {
-      if (context?.previous) queryClient.setQueryData(backlogQueryKey(projectId), context.previous);
+      if (context?.previous) queryClient.setQueryData(backlogQueryKey(projectId), { todos: context.previous.todos });
       notify(failure instanceof Error ? `Todo reorder failed: ${failure.message}` : 'Todo reorder failed. The previous order was restored.', 'error');
     },
     onSettled: async () => {
+      dragStartSnapshot.current = null;
       await queryClient.invalidateQueries({ queryKey: backlogQueryKey(projectId) });
       await queryClient.invalidateQueries({ queryKey: ['sprints', projectId] });
     },
@@ -324,19 +320,32 @@ export function BacklogPage() {
   }
 
   function handleDragEnd(event: DragEndEvent) {
-    if (filtersActive || !event.over || event.active.id === event.over.id) return;
+    if (filtersActive) {
+      dragStartSnapshot.current = null;
+      return;
+    }
+    if (!event.over) {
+      const snapshot = dragStartSnapshot.current;
+      if (snapshot) queryClient.setQueryData(backlogQueryKey(projectId), snapshot);
+      dragStartSnapshot.current = null;
+      return;
+    }
     const targetSprintId = event.over.data.current?.sprintId;
     if (typeof targetSprintId === 'string') {
       const todo = todos.find((item) => item.id === String(event.active.id));
       if (todo && openSprints.some((sprint) => sprint.id === targetSprintId)) {
         assignMutation.mutate({ todo, sprintId: targetSprintId });
       }
+      dragStartSnapshot.current = null;
       return;
     }
-    const from = todos.findIndex((todo) => todo.id === event.active.id);
-    const to = todos.findIndex((todo) => todo.id === event.over?.id);
-    if (from === -1 || to === -1) return;
-    reorderMutation.mutate({ todoId: String(event.active.id), position: to });
+    const latest = queryClient.getQueryData<{ todos: Todo[] }>(backlogQueryKey(projectId));
+    const position = latest?.todos.findIndex((todo) => todo.id === event.active.id) ?? -1;
+    if (position < 0) {
+      dragStartSnapshot.current = null;
+      return;
+    }
+    reorderMutation.mutate({ todoId: String(event.active.id), position });
   }
 
   function moveToPosition(todo: Todo, position: number) {
@@ -386,7 +395,39 @@ export function BacklogPage() {
           const collisions = pointerWithin(args);
           return collisions.length ? collisions : closestCenter(args);
         }}
-        onDragEnd={handleDragEnd}
+        onDragStart={(event) => {
+          const snapshot = queryClient.getQueryData<{ todos: Todo[] }>(backlogQueryKey(projectId));
+          dragStartSnapshot.current = snapshot ? { todos: snapshot.todos.map((todo) => ({ ...todo })) } : null;
+          setActiveTodoId(String(event.active.id));
+        }}
+        onDragOver={(event) => {
+          if (filtersActive || !event.over) return;
+          if (event.over.data.current?.sprintId) return;
+
+          const fromId = String(event.active.id);
+          const toId = String(event.over.id);
+          if (fromId === toId) return;
+
+          const previous = queryClient.getQueryData<{ todos: Todo[] }>(backlogQueryKey(projectId));
+          if (!previous) return;
+          const fromIndex = previous.todos.findIndex((todo) => todo.id === fromId);
+          const toIndex = previous.todos.findIndex((todo) => todo.id === toId);
+          if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+
+          const reordered = arrayMove(previous.todos, fromIndex, toIndex).map((todo, index) => ({ ...todo, order: index }));
+          queryClient.setQueryData(backlogQueryKey(projectId), { ...previous, todos: reordered });
+        }}
+        onDragEnd={(event) => {
+          handleDragEnd(event);
+          setActiveTodoId(null);
+        }}
+        onDragCancel={() => {
+          if (dragStartSnapshot.current) {
+            queryClient.setQueryData(backlogQueryKey(projectId), dragStartSnapshot.current);
+          }
+          dragStartSnapshot.current = null;
+          setActiveTodoId(null);
+        }}
       >
         <Stack spacing={2} sx={{ minWidth: 0 }}>
           <Box sx={{ minWidth: 0 }}>
@@ -488,6 +529,32 @@ export function BacklogPage() {
             </Paper>
           </Stack>
         </Stack>
+        <DragOverlay>
+          {activeTodoId ? (() => {
+            const activeTodo = todos.find((todo) => todo.id === activeTodoId);
+            return activeTodo ? (
+              <Paper
+                variant="outlined"
+                sx={{
+                  width: { xs: 'min(88vw, 420px)', sm: 420 },
+                  p: 1.5,
+                  cursor: 'grabbing',
+                  boxShadow: 'var(--shadow-md)',
+                  borderColor: 'primary.light',
+                  transform: 'rotate(1deg)',
+                  ...todoTypeAccentSx(activeTodo.type),
+                }}
+              >
+                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace' }}>
+                  {activeTodo.key}
+                </Typography>
+                <Typography sx={{ mt: 0.25, fontWeight: 600, fontSize: '0.875rem', overflowWrap: 'anywhere' }}>
+                  {activeTodo.title}
+                </Typography>
+              </Paper>
+            ) : null;
+          })() : null}
+        </DragOverlay>
       </DndContext>
 
       {selectedTodo ? (

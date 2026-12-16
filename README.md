@@ -19,6 +19,7 @@ A **1-week frontend project**. The backend is done. You build the React app.
 |---|---|---|
 | Requirements | [REQUIREMENTS.en.md](docs/REQUIREMENTS.en.md) | [REQUIREMENTS.ar.md](docs/REQUIREMENTS.ar.md) |
 | Implementation plan + API design | [IMPLEMENTATION-PLAN.en.md](docs/IMPLEMENTATION-PLAN.en.md) | [IMPLEMENTATION-PLAN.ar.md](docs/IMPLEMENTATION-PLAN.ar.md) |
+| Project presentation | [Open the interactive presentation](docs/presentation/index.html) |
 
 API contract (all request and response types): [`server/src/types/api.ts`](server/src/types/api.ts)
 

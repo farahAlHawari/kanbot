@@ -30,6 +30,7 @@ import { todosQueryKey } from '../../todos/hooks/use-backlog';
 import { sprintsQueryKey } from '../../sprints/hooks/use-sprints';
 import { useFeedback } from '../../../app/providers/use-feedback';
 import { useLocale } from '../../../app/providers/use-locale';
+import { isMockMode, sampleData } from '../../../mock/ui-helpers';
 
 const KEY_PATTERN = /^[A-Z]{2,6}$/;
 
@@ -48,6 +49,13 @@ function ProjectFormDialog({ mode, project, pending, onClose, onSubmit }: Projec
   const [description, setDescription] = useState(project?.description ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
+
+  function fillSampleData() {
+    const index = Math.floor(Math.random() * sampleData.projectNames.length);
+    setName(sampleData.projectNames[index]);
+    setDescription(sampleData.projectDescriptions[index]);
+    setKey('');
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -132,6 +140,11 @@ function ProjectFormDialog({ mode, project, pending, onClose, onSubmit }: Projec
               error={Boolean(errors.description)}
               helperText={errors.description || `${description.length}/500 characters`}
             />
+            {mode === 'create' && isMockMode() ? (
+              <Button variant="text" size="small" onClick={fillSampleData} sx={{ alignSelf: 'flex-start' }}>
+                Fill sample
+              </Button>
+            ) : null}
             {mode === 'edit' ? (
               <Typography variant="caption" color="text.secondary">
                 {t('Changing the project key does not change existing Todo keys.')}

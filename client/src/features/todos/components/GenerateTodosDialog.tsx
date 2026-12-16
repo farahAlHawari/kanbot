@@ -23,6 +23,7 @@ import { createTodosBulk } from '../api/todos-api';
 import { todosQueryKey } from '../hooks/use-backlog';
 import { STORY_POINTS, TODO_PRIORITIES, TODO_TYPES, type DraftTodo, type StoryPoints, type TodoPriority, type TodoType } from '../../../shared/types/api';
 import { useLocale } from '../../../app/providers/use-locale';
+import { isMockMode, sampleData } from '../../../mock/ui-helpers';
 
 export function GenerateTodosDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const { t } = useLocale();
@@ -131,6 +132,16 @@ export function GenerateTodosDialog({ projectId, onClose }: { projectId: string;
               error={!Number.isInteger(count) || count < 1 || count > 10}
               helperText={t('Choose 1–10 suggestions.')}
             />
+            {isMockMode() ? (
+              <Button
+                variant="text"
+                size="small"
+                onClick={() => setPrompt(sampleData.todoPrompts[Math.floor(Math.random() * sampleData.todoPrompts.length)])}
+                sx={{ alignSelf: 'flex-start' }}
+              >
+                Fill sample
+              </Button>
+            ) : null}
             <Button type="submit" variant="outlined" disabled={generateMutation.isPending || prompt.trim().length < 3 || !Number.isInteger(count) || count < 1 || count > 10}>
               {generateMutation.isPending ? <CircularProgress size={18} sx={{ mr: 1 }} /> : null}
               {t('Generate suggestions')}
