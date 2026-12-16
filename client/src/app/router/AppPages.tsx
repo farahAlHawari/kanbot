@@ -38,6 +38,7 @@ import { useAuth } from '../../features/auth';
 import { useProjects } from '../../features/projects/hooks/use-projects';
 import { AssistantDrawer } from '../../features/ai-assistant/components/AssistantDrawer';
 import { useLocale } from '../providers/use-locale';
+import { DemoModeBanner } from '../../mock/ui-helpers';
 
 function getPageTitle(pathname: string, t: (text: string) => string): string {
   if (pathname === '/projects') return t('Projects');
@@ -372,6 +373,7 @@ export function AppShell() {
     <Box sx={{ width: '100%', height: '100dvh', minHeight: 0, display: 'flex', overflow: 'hidden', bgcolor: 'background.default' }}>
       {sidebar}
       <Box sx={{ minWidth: 0, minHeight: 0, height: '100%', flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <DemoModeBanner />
         <AppBar position="sticky" color="inherit" elevation={0} sx={{ flexShrink: 0, borderBottom: 1, borderColor: 'divider', zIndex: 10, bgcolor: 'color-mix(in srgb, var(--mui-palette-background-paper) 92%, transparent)', backdropFilter: 'blur(12px)' }}>
           <Toolbar sx={{ gap: 2, justifyContent: 'space-between', flexWrap: 'wrap', py: 1 }}>
             <Box sx={{ minWidth: 0 }}>

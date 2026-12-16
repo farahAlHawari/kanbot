@@ -7,6 +7,7 @@ import { ApiError } from '../../shared/api/errors';
 import type { User } from '../../shared/types/api';
 import { login as loginRequest, me, register as registerRequest } from './api/auth-api';
 import { AuthContext, type AuthContextValue } from './hooks/auth-context';
+import { getDemoCredentials, isMockMode } from '../../mock/ui-helpers';
 
 const TOKEN_KEY = 'kanbot-token';
 const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Please log in again.';
@@ -73,6 +74,23 @@ export function AuthProvider({ children }: PropsWithChildren) {
     expirationHandled.current = false;
     return result.user;
   }, []);
+
+  const demoAutoLoginHandled = useRef(false);
+  useEffect(() => {
+    if (
+      isMockMode() &&
+      new URLSearchParams(window.location.search).get('demo') === '1' &&
+      !readToken() &&
+      !demoAutoLoginHandled.current
+    ) {
+      demoAutoLoginHandled.current = true;
+      const credentials = getDemoCredentials();
+      void login(credentials.email, credentials.password).then(() => {
+        window.history.replaceState({}, '', '/projects');
+        window.location.reload();
+      });
+    }
+  }, [login]);
 
   const register = useCallback(async (name: string, email: string, password: string) => {
     const result = await registerRequest({ name, email, password });

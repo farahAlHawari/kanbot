@@ -81,6 +81,11 @@ export interface Project {
   updatedAt: string;
 }
 
+/** Internal Project type with userId (used in mock only) */
+export interface ProjectInternal extends Project {
+  userId: string;
+}
+
 /** Project list items and GET /projects/:id include these counters. */
 export interface ProjectWithStats extends Project {
   stats: {

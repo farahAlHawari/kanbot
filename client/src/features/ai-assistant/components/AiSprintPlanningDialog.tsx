@@ -23,12 +23,13 @@ import { todosQueryKey, useBacklog } from '../../todos/hooks/use-backlog';
 import { planSprint } from '../api/ai-api';
 import { AiModeBadge } from './AiModeBadge';
 import { useLocale } from '../../../app/providers/use-locale';
+import { isMockMode, sampleData } from '../../../mock/ui-helpers';
 
 const EMPTY_TODOS: Todo[] = [];
 
 export function AiSprintPlanningDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const { t } = useLocale();
-  const [capacity, setCapacity] = useState(30);
+  const [capacity, setCapacity] = useState(isMockMode() ? 20 : 30);
   const [focus, setFocus] = useState('');
   const [goal, setGoal] = useState('');
   const [hasPlan, setHasPlan] = useState(false);
@@ -130,6 +131,16 @@ export function AiSprintPlanningDialog({ projectId, onClose }: { projectId: stri
               />
               <TextField label={t('Focus or objective (optional)')} fullWidth value={focus} onChange={(event) => setFocus(event.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
             </Stack>
+            {isMockMode() ? (
+              <Button
+                variant="text"
+                size="small"
+                onClick={() => setFocus(sampleData.sprintFocus[Math.floor(Math.random() * sampleData.sprintFocus.length)])}
+                sx={{ alignSelf: 'flex-start' }}
+              >
+                Fill sample
+              </Button>
+            ) : null}
             <Button type="submit" variant="outlined" disabled={planMutation.isPending || backlogQuery.isLoading || backlog.length === 0 || !Number.isInteger(capacity) || capacity < 1 || capacity > 200}>
               {planMutation.isPending ? <CircularProgress size={18} sx={{ mr: 1 }} /> : null}
               {t('Suggest plan')}

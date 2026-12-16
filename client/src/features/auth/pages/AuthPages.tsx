@@ -6,6 +6,7 @@ import { useAuth } from '../hooks/use-auth';
 import kanbotLogo from '../../../assets/brand/kanbot-logo.svg';
 import kanbotLogoDark from '../../../assets/brand/kanbot-logo-dark.svg';
 import { useLocale } from '../../../app/providers/use-locale';
+import { isMockMode, getDemoCredentials, sampleData } from '../../../mock/ui-helpers';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -63,8 +64,12 @@ export function LoginPage() {
   const { login, sessionError } = useAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const inMockMode = isMockMode();
+  
+  // Prefill demo credentials in mock mode
+  const { email: demoEmail, password: demoPassword } = inMockMode ? getDemoCredentials() : { email: '', password: '' };
+  const [email, setEmail] = useState(demoEmail);
+  const [password, setPassword] = useState(demoPassword);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -92,6 +97,11 @@ export function LoginPage() {
     }
   }
 
+  const usesDemoCredentials =
+    inMockMode &&
+    email.trim().toLowerCase() === demoEmail.toLowerCase() &&
+    password === demoPassword;
+
   return (
     <AuthCard title="Welcome back" subtitle="Log in to continue to your sprint board.">
       {searchParams.get('expired') === '1' ? (
@@ -108,7 +118,7 @@ export function LoginPage() {
             type="email"
             variant="outlined"
             autoComplete="email"
-            autoFocus
+            autoFocus={!inMockMode}
             fullWidth
             value={email}
             onChange={(event) => setEmail(event.target.value)}
@@ -129,8 +139,12 @@ export function LoginPage() {
             helperText={errors.password || ' '}
             slotProps={{ inputLabel: { shrink: true } }}
           />
-          <Button type="submit" variant="contained" disabled={isSubmitting} fullWidth>
-            {isSubmitting ? <><CircularProgress size={18} color="inherit" sx={{ mr: 1 }} />{t('Logging in…')}</> : t('Log in')}
+          <Button type="submit" variant="contained" size="large" disabled={isSubmitting} fullWidth>
+            {isSubmitting
+              ? <><CircularProgress size={18} color="inherit" sx={{ mr: 1 }} />{t('Logging in…')}</>
+              : usesDemoCredentials
+                ? t('Continue as demo user')
+                : t('Log in')}
           </Button>
         </Stack>
       </Box>
@@ -154,6 +168,7 @@ export function RegisterPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const passwordStrength = password.length === 0 ? 0 : password.length < 8 ? 1 : password.length < 12 ? 2 : 3;
   const passwordStrengthLabel = t(passwordStrength === 0 ? 'Use at least 8 characters.' : passwordStrength === 1 ? 'Short password' : passwordStrength === 2 ? 'Fair password' : 'Strong password');
+  const inMockMode = isMockMode();
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -192,8 +207,21 @@ export function RegisterPage() {
     }
   }
 
+  function fillSampleData() {
+    const randomName = sampleData.names[Math.floor(Math.random() * sampleData.names.length)];
+    setName(randomName);
+    setEmail(sampleData.generateEmail());
+    setPassword('password123');
+    setConfirmPassword('password123');
+  }
+
   return (
     <AuthCard title="Create your account" subtitle="Set up your workspace and start planning your next sprint.">
+      {inMockMode && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          <strong>Demo mode:</strong> Your account is saved only in this browser.
+        </Alert>
+      )}
       {serverError ? <Alert severity="error" sx={{ mb: 2 }} role="alert">{serverError}</Alert> : null}
       <Box component="form" onSubmit={handleSubmit} noValidate aria-busy={isSubmitting}>
         <Stack spacing={2}>
@@ -269,6 +297,16 @@ export function RegisterPage() {
             helperText={errors.confirmPassword || ' '}
             slotProps={{ inputLabel: { shrink: true } }}
           />
+          {inMockMode && (
+            <Button
+              variant="text"
+              size="small"
+              onClick={fillSampleData}
+              sx={{ alignSelf: 'flex-start' }}
+            >
+              Fill with sample data
+            </Button>
+          )}
           <Button type="submit" variant="contained" disabled={isSubmitting} fullWidth>
             {isSubmitting ? <><CircularProgress size={18} color="inherit" sx={{ mr: 1 }} />{t('Creating account…')}</> : t('Create account')}
           </Button>

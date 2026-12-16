@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -8,12 +8,13 @@ import {
   PointerSensor,
   closestCenter,
   pointerWithin,
+  TouchSensor,
   useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core';
-import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
   Alert,
@@ -439,12 +440,14 @@ export function BoardPage() {
   const [completeSummaryError, setCompleteSummaryError] = useState<string | null>(null);
   const [dragAnnouncement, setDragAnnouncement] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
+  const dragStartSnapshot = useRef<SprintBoardResponse | null>(null);
   const board = boardQuery.data;
   const todos = board ? TODO_STATUSES.flatMap((status) => board.columns[status]) : [];
   const activeTodo = todos.find((todo) => todo.id === activeId);
   const plannedSprints = sprintsQuery.data?.sprints.filter((sprint) => sprint.status === 'planned') ?? [];
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const collisionDetection = (args: Parameters<typeof pointerWithin>[0]) => {
@@ -458,26 +461,11 @@ export function BoardPage() {
   const moveMutation = useMutation({
     mutationFn: ({ todoId, status, position }: { todoId: string; status: TodoStatus; position: number }) =>
       moveTodo(todoId, { status, position }),
-    onMutate: async ({ todoId, status, position }) => {
+    onMutate: async () => {
       const queryKey = ['sprint-board', activeSprint?.id] as const;
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<SprintBoardResponse>(queryKey);
-      if (previous) {
-        const columns = { ...previous.columns };
-        const sourceStatus = TODO_STATUSES.find((candidate) => columns[candidate].some((todo) => todo.id === todoId));
-        if (sourceStatus) {
-          const sourceTodos = [...columns[sourceStatus]];
-          const fromIndex = sourceTodos.findIndex((todo) => todo.id === todoId);
-          const [moving] = sourceTodos.splice(fromIndex, 1);
-          const targetTodos = sourceStatus === status ? sourceTodos : [...columns[status]];
-          const targetIndex = Math.max(0, Math.min(position, targetTodos.length));
-          targetTodos.splice(targetIndex, 0, { ...moving, status });
-          columns[sourceStatus] = sourceTodos.map((todo, index) => ({ ...todo, order: index }));
-          columns[status] = targetTodos.map((todo, index) => ({ ...todo, order: index }));
-          queryClient.setQueryData(queryKey, updateBoardStats({ ...previous, columns }));
-        }
-      }
-      return { previous };
+      return { previous: dragStartSnapshot.current ?? previous };
     },
     onError: (failure: unknown, _variables, context) => {
       if (context?.previous && activeSprint) {
@@ -490,6 +478,7 @@ export function BoardPage() {
       await queryClient.invalidateQueries({ queryKey: todosQueryKey(projectId) });
     },
     onSettled: async () => {
+      dragStartSnapshot.current = null;
       if (activeSprint) {
         await queryClient.invalidateQueries({ queryKey: ['sprint-board', activeSprint.id] });
       }
@@ -537,19 +526,37 @@ export function BoardPage() {
   });
 
   function onDragEnd(event: DragEndEvent) {
-    if (!board || !event.over || event.active.id === event.over.id || moveMutation.isPending) return;
+    if (!board || moveMutation.isPending) return;
     const activeId = String(event.active.id);
+    if (!event.over) {
+      if (dragStartSnapshot.current && activeSprint) {
+        queryClient.setQueryData(['sprint-board', activeSprint.id], dragStartSnapshot.current);
+      }
+      dragStartSnapshot.current = null;
+      setActiveId(null);
+      return;
+    }
     const overId = String(event.over.id);
     const sourceStatus = TODO_STATUSES.find((status) => board.columns[status].some((todo) => todo.id === activeId));
     const targetStatus = (TODO_STATUSES.find((status) => status === event.over?.data.current?.status)
       ?? TODO_STATUSES.find((status) => status === overId.replace('column-', '')));
     if (!sourceStatus || !targetStatus) return;
-    const targetList = board.columns[targetStatus];
-    const overIndex = targetList.findIndex((todo) => todo.id === overId);
-    const position = overIndex === -1
-      ? (sourceStatus === targetStatus ? targetList.findIndex((todo) => todo.id === activeId) : targetList.length)
-      : overIndex;
-    if (sourceStatus === targetStatus && position < 0) return;
+    if (activeId === overId) {
+      dragStartSnapshot.current = null;
+      setActiveId(null);
+      return;
+    }
+
+    const queryKey = ['sprint-board', activeSprint?.id] as const;
+    const preview = queryClient.getQueryData<SprintBoardResponse>(queryKey);
+    const previewTargetList = preview?.columns[targetStatus] ?? board.columns[targetStatus];
+    const previewIndex = previewTargetList.findIndex((todo) => todo.id === activeId);
+    const overIndex = previewTargetList.findIndex((todo) => todo.id === overId);
+    const position = previewIndex >= 0
+      ? previewIndex
+      : overIndex >= 0
+        ? overIndex
+        : previewTargetList.length;
     moveMutation.mutate({ todoId: activeId, status: targetStatus, position });
   }
 
@@ -663,12 +670,67 @@ export function BoardPage() {
         collisionDetection={collisionDetection}
         onDragStart={(event) => {
           const activeTodo = todos.find((todo) => todo.id === event.active.id);
+          const queryKey = ['sprint-board', activeSprint?.id] as const;
+          const snapshot = queryClient.getQueryData<SprintBoardResponse>(queryKey);
+          dragStartSnapshot.current = snapshot ? {
+            ...snapshot,
+            sprint: { ...snapshot.sprint },
+            columns: {
+              todo: snapshot.columns.todo.map((todo) => ({ ...todo })),
+              in_progress: snapshot.columns.in_progress.map((todo) => ({ ...todo })),
+              in_review: snapshot.columns.in_review.map((todo) => ({ ...todo })),
+              done: snapshot.columns.done.map((todo) => ({ ...todo })),
+            },
+          } : null;
           setActiveId(String(event.active.id));
           setDragAnnouncement(activeTodo ? `Dragging ${activeTodo.key}` : 'Dragging Todo');
         }}
         onDragOver={(event) => {
-          const targetStatus = event.over?.data.current?.status as TodoStatus | undefined;
+          if (!activeSprint || !event.over) return;
+          const activeId = String(event.active.id);
+          const overId = String(event.over.id);
+          const targetStatus = event.over.data.current?.status as TodoStatus | undefined
+            ?? TODO_STATUSES.find((status) => status === overId.replace('column-', ''));
           setDragAnnouncement(targetStatus ? `Drop target: ${columnLabels[targetStatus]}` : 'Drop target: Todo');
+          if (!targetStatus) return;
+
+          const queryKey = ['sprint-board', activeSprint.id] as const;
+          const previous = queryClient.getQueryData<SprintBoardResponse>(queryKey);
+          if (!previous) return;
+          const sourceStatus = TODO_STATUSES.find((status) =>
+            previous.columns[status].some((todo) => todo.id === activeId)
+          );
+          if (!sourceStatus) return;
+
+          if (sourceStatus === targetStatus) {
+            if (activeId === overId) return;
+            const sourceTodos = previous.columns[sourceStatus];
+            const fromIndex = sourceTodos.findIndex((todo) => todo.id === activeId);
+            const toIndex = sourceTodos.findIndex((todo) => todo.id === overId);
+            if (fromIndex < 0 || toIndex < 0) return;
+            const reordered = arrayMove(sourceTodos, fromIndex, toIndex).map((todo, index) => ({ ...todo, order: index }));
+            queryClient.setQueryData(queryKey, updateBoardStats({
+              ...previous,
+              columns: { ...previous.columns, [sourceStatus]: reordered },
+            }));
+            return;
+          }
+
+          const sourceTodos = previous.columns[sourceStatus].filter((todo) => todo.id !== activeId);
+          const moving = previous.columns[sourceStatus].find((todo) => todo.id === activeId);
+          if (!moving) return;
+          const targetTodos = [...previous.columns[targetStatus]];
+          const overIndex = targetTodos.findIndex((todo) => todo.id === overId);
+          const insertIndex = overIndex >= 0 ? overIndex : targetTodos.length;
+          targetTodos.splice(insertIndex, 0, { ...moving, status: targetStatus });
+          queryClient.setQueryData(queryKey, updateBoardStats({
+            ...previous,
+            columns: {
+              ...previous.columns,
+              [sourceStatus]: sourceTodos.map((todo, index) => ({ ...todo, order: index })),
+              [targetStatus]: targetTodos.map((todo, index) => ({ ...todo, order: index })),
+            },
+          }));
         }}
         onDragEnd={(event) => {
           onDragEnd(event);
@@ -677,6 +739,10 @@ export function BoardPage() {
           setDragAnnouncement(targetStatus ? `Todo moved to ${columnLabels[targetStatus]}` : 'Drag cancelled');
         }}
         onDragCancel={() => {
+          if (dragStartSnapshot.current && activeSprint) {
+            queryClient.setQueryData(['sprint-board', activeSprint.id], dragStartSnapshot.current);
+          }
+          dragStartSnapshot.current = null;
           setActiveId(null);
           setDragAnnouncement('Drag cancelled');
         }}

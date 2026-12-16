@@ -71,6 +71,85 @@ The value must be the API base URL ending in `/api`; configure the Backend CORS 
 
 The optional Backend seed script creates `demo@kanbot.dev` with password `password123`. Seeding resets the Backend database. Do not run `npm run seed` if the existing local data needs to be preserved; instead, register a new account or use an intentionally disposable database.
 
+## Demo mode (no backend required)
+
+Kanbot includes a complete **in-browser mock backend** for demos and development without a real server. When mock mode is enabled, the app makes zero network requests and all data lives in browser localStorage.
+
+### How to enable demo mode
+
+Set the environment variable before building:
+
+```dotenv
+VITE_USE_MOCK=true
+```
+
+Or create `client/.env.local`:
+
+```dotenv
+VITE_USE_MOCK=true
+```
+
+Then run `npm run dev` or `npm run build`.
+
+### Demo credentials
+
+When mock mode is active:
+
+- **Email:** `demo@kanbot.dev`
+- **Password:** `password123`
+
+The login page prefills these credentials and shows a "Continue as demo user" button. You can also register new accounts—they're saved only in your browser.
+
+### Demo data
+
+Mock mode includes 3 rich demo projects:
+
+1. **Mobile App Redesign (MAR)** - Main showcase with:
+   - 1 completed sprint with summary
+   - 1 active sprint with tasks across all board columns
+   - 1 planned sprint
+   - Backlog with ~20 todos including bugs, overdue items, and varied priorities
+
+2. **Personal Portfolio (PRT)** - Active sprint + backlog
+
+3. **Thesis Planner (THS)** - Empty project showing empty states
+
+All data persists in localStorage and survives page reloads.
+
+### Features in demo mode
+
+Everything works identically to the real backend:
+
+- ✅ Authentication (register, login, session management)
+- ✅ Projects (CRUD, stats, cascade delete)
+- ✅ Todos (CRUD, filters, search, drag-and-drop with order management)
+- ✅ Sprints (create, start, complete with stats, board with 4 columns)
+- ✅ AI assistant (rule-based chat, generate todos, plan sprints, sprint summaries)
+- ✅ All validation, error codes, and business rules match the real API
+
+Artificial latency (150–400ms for regular requests, 800–1500ms for AI) makes loading states visible.
+
+### Demo mode UI
+
+- **Top banner** - "Demo mode: all data is fake and saved only in your browser" with a "Reset demo data" button
+- **Login page** - Prefilled credentials + one-click demo login button
+- **Register page** - "Demo mode" notice + "Fill with sample data" button
+- **Mock AI badge** - Shows "Mock AI" instead of a real AI provider
+
+### Reset demo data
+
+Click "Reset demo data" in the banner to restore the initial seed. This clears all changes and reloads the app to `/projects`.
+
+### Turn off demo mode
+
+Remove or set to `false`:
+
+```dotenv
+VITE_USE_MOCK=false
+```
+
+The app will use the real backend API at `VITE_API_URL`.
+
 ## AI configuration
 
 The client calls the Backend for chat, Todo suggestions, sprint planning, sprint summaries, and AI connection status. It never calls an AI provider directly. With no provider configured, the Backend uses its limited Mock AI responses. For open-ended chat, configure the provider credentials and model on the **Backend only**, then restart it. See [`server/README.md`](../server/README.md#groq-ai-configuration) for setup. The client displays whether AI is connected or in Mock mode, but does not display provider model details.
@@ -118,7 +197,29 @@ There is no dedicated client test script. Backend AI tests and API smoke tests a
 
 ## Deployment
 
-Build with `npm run build`; output is written to `client/dist`. Deploy that directory to a static host configured to serve the SPA entry point for client-side routes. A public deployment needs a publicly reachable Backend. Set `VITE_API_URL` at build time to the public API base ending in `/api`, or configure a same-origin `/api` reverse proxy. Configure Backend CORS for the deployed client origin. Keep all secrets in the Backend environment.
+Build with `npm run build`; output is written to `client/dist`. Deploy that directory to a static host configured to serve the SPA entry point for client-side routes.
+
+### Netlify deployment with mock mode (recommended)
+
+For a live demo without a backend:
+
+1. Set environment variable in Netlify: `VITE_USE_MOCK=true`
+2. Build command: `npm run build`
+3. Publish directory: `dist`
+4. The included `public/_redirects` file handles SPA routing
+
+The `.env.production` file already sets `VITE_USE_MOCK=true` for production builds.
+
+### Deployment with real backend
+
+A public deployment with a real backend needs:
+
+- Set `VITE_API_URL` at build time to the public API base ending in `/api`
+- Or configure a same-origin `/api` reverse proxy
+- Configure Backend CORS for the deployed client origin
+- Keep all secrets in the Backend environment only
+
+**Never put API keys or other secrets in `VITE_*` variables**—they are embedded in the browser bundle.
 
 ## Known issues and verification gaps
 

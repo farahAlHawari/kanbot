@@ -40,6 +40,7 @@ import { PriorityBadge, TaskTypeBadge, TodoStatusBadge } from '../../../shared/c
 import { todoTypeAccentSx } from '../../../shared/components/todo-visuals';
 import { useLocale } from '../../../app/providers/use-locale';
 import { localDate } from '../../../shared/utils/dates';
+import { isMockMode, sampleData } from '../../../mock/ui-helpers';
 
 function dateLabel(date: string | null): string {
   if (!date) return 'Not set';
@@ -151,6 +152,16 @@ function SprintFormDialog({
                 helperText={errors.endDate || ' '}
               />
             </Stack>
+            {!sprint && isMockMode() ? (
+              <Button
+                variant="text"
+                size="small"
+                onClick={() => setGoal(sampleData.sprintGoals[Math.floor(Math.random() * sampleData.sprintGoals.length)])}
+                sx={{ alignSelf: 'flex-start' }}
+              >
+                Fill sample
+              </Button>
+            ) : null}
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, py: 2 }}>
